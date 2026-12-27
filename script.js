@@ -76,6 +76,9 @@ var elements = {
   clearHistoryBtn: document.getElementById("clear-history-btn"),
   resultDisplay: document.getElementById("result-display"),
   resultActions: document.getElementById("result-actions"),
+  drawnSection: document.getElementById("drawn-section"),
+  drawnCount: document.getElementById("drawn-count"),
+  drawnList: document.getElementById("drawn-list"),
   historyList: document.getElementById("history-list"),
   historySection: document.getElementById("history-section")
 };
@@ -156,6 +159,7 @@ function init() {
   setDrawing(false);
   restoreSession();
   updateParticipantCount();
+  renderDrawnList();
   renderHistory();
   attachEventListeners();
   updateCopyrightYear();
@@ -331,6 +335,7 @@ function displayResults(winners, drawTitle) {
         const buttonTimeoutId = setTimeout(() => {
           elements.copyBtn.hidden = false;
           elements.resultActions.classList.add("show");
+          renderDrawnList();
           setDrawing(false);
           const idx = state.activeTimeouts.indexOf(buttonTimeoutId);
           if (idx > -1) {
@@ -347,6 +352,16 @@ function displayResults(winners, drawTitle) {
     state.activeTimeouts.push(timeoutId);
   });
 }
+function renderDrawnList() {
+  const items = state.drawnParticipants.map((name) => {
+    const item = document.createElement("li");
+    item.textContent = name;
+    return item;
+  });
+  elements.drawnList.replaceChildren(...items);
+  elements.drawnCount.textContent = String(items.length);
+  elements.drawnSection.hidden = items.length === 0;
+}
 function handleClear() {
   const isEmpty = elements.participantsInput.value.trim() === "";
   if (isEmpty && state.drawnParticipants.length === 0)
@@ -354,6 +369,7 @@ function handleClear() {
   showConfirm("確定要清空名單嗎？已抽中的人也會恢復為可抽（不影響抽獎記錄）。", () => {
     elements.participantsInput.value = "";
     state.drawnParticipants = [];
+    renderDrawnList();
     updateParticipantCount();
     saveSession();
     if (!elements.resultDisplay.querySelector(".result-item")) {
@@ -368,6 +384,7 @@ function showEmptyResult() {
 function handleReset() {
   clearAnimationTimers();
   state.drawnParticipants = [];
+  renderDrawnList();
   showEmptyResult();
   setDrawing(false);
   updateParticipantCount();

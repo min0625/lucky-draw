@@ -47,7 +47,7 @@
 
     <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
     <title>Lucky Draw - 免費線上抽獎工具 | 純前端隨機選取</title>
-    <link rel="stylesheet" href="styles.css?v=357dd49942">
+    <link rel="stylesheet" href="styles.css?v=f76c42b82d">
 
     <!-- JSON-LD Structured Data -->
     <script type="application/ld+json">
@@ -176,6 +176,10 @@
               複製結果
             </button>
           </div>
+          <details id="drawn-section" class="drawn-section" hidden>
+            <summary>已抽中名單（<span id="drawn-count">0</span> 人）</summary>
+            <ol id="drawn-list" class="drawn-list"></ol>
+          </details>
         </section>
 
         <section class="history-section" id="history-section">
@@ -241,6 +245,6 @@
       </form>
     </dialog>
 
-    <script src="script.js?v=8187f632d5"></script>
+    <script src="script.js?v=cec0f360b3"></script>
   </body>
 </html>

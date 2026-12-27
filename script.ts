@@ -56,6 +56,9 @@ interface Elements {
   clearHistoryBtn: HTMLButtonElement;
   resultDisplay: HTMLElement;
   resultActions: HTMLElement;
+  drawnSection: HTMLElement;
+  drawnCount: HTMLElement;
+  drawnList: HTMLElement;
   historyList: HTMLElement;
   historySection: HTMLElement;
 }
@@ -94,6 +97,9 @@ const elements: Elements = {
   ) as HTMLButtonElement,
   resultDisplay: document.getElementById("result-display") as HTMLElement,
   resultActions: document.getElementById("result-actions") as HTMLElement,
+  drawnSection: document.getElementById("drawn-section") as HTMLElement,
+  drawnCount: document.getElementById("drawn-count") as HTMLElement,
+  drawnList: document.getElementById("drawn-list") as HTMLElement,
   historyList: document.getElementById("history-list") as HTMLElement,
   historySection: document.getElementById("history-section") as HTMLElement,
 };
@@ -210,6 +216,7 @@ function init(): void {
   setDrawing(false);
   restoreSession();
   updateParticipantCount();
+  renderDrawnList();
   renderHistory();
   attachEventListeners();
   updateCopyrightYear();
@@ -484,6 +491,8 @@ function displayResults(winners: string[], drawTitle: string): void {
         const buttonTimeoutId = setTimeout(() => {
           elements.copyBtn.hidden = false;
           elements.resultActions.classList.add("show");
+          // 等結果全部顯示完才更新，避免名單提前洩漏中獎者
+          renderDrawnList();
           setDrawing(false);
           // 從追蹤清單移除
           const idx = state.activeTimeouts.indexOf(buttonTimeoutId);
@@ -505,6 +514,19 @@ function displayResults(winners: string[], drawTitle: string): void {
   });
 }
 
+// ===== 渲染已抽中名單 =====
+// 依抽中順序列出不會再被抽到的人，沒有人時隱藏
+function renderDrawnList(): void {
+  const items = state.drawnParticipants.map((name) => {
+    const item = document.createElement("li");
+    item.textContent = name;
+    return item;
+  });
+  elements.drawnList.replaceChildren(...items);
+  elements.drawnCount.textContent = String(items.length);
+  elements.drawnSection.hidden = items.length === 0;
+}
+
 // ===== 清空名單 =====
 function handleClear(): void {
   const isEmpty = elements.participantsInput.value.trim() === "";
@@ -515,6 +537,7 @@ function handleClear(): void {
     () => {
       elements.participantsInput.value = "";
       state.drawnParticipants = [];
+      renderDrawnList();
       updateParticipantCount();
       saveSession();
 
@@ -536,6 +559,7 @@ function showEmptyResult(): void {
 function handleReset(): void {
   clearAnimationTimers();
   state.drawnParticipants = [];
+  renderDrawnList();
   showEmptyResult();
   setDrawing(false);
   updateParticipantCount();
