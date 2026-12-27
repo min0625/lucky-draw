@@ -1,3 +1,56 @@
+// draw.ts
+function parseNames(text) {
+  return text.split(`
+`).map((line) => line.trim()).filter((line) => line.length > 0);
+}
+function uniqueNames(names) {
+  return [...new Set(names)];
+}
+function excludeDrawn(participants, drawn) {
+  const drawnSet = new Set(drawn);
+  return participants.filter((p) => !drawnSet.has(p));
+}
+function parseDrawCount(value) {
+  return Math.max(1, Number.parseInt(value, 10) || 1);
+}
+function randomInt(max) {
+  const limit = Math.floor(2 ** 32 / max) * max;
+  const buffer = new Uint32Array(1);
+  do {
+    crypto.getRandomValues(buffer);
+  } while (buffer[0] >= limit);
+  return buffer[0] % max;
+}
+function drawWinners(candidates, count, allowDuplicate) {
+  const pool = [...candidates];
+  const winners = [];
+  while (winners.length < count && pool.length > 0) {
+    const index = randomInt(pool.length);
+    winners.push(pool[index]);
+    if (!allowDuplicate) {
+      pool.splice(index, 1);
+    }
+  }
+  return winners;
+}
+function parseSession(saved) {
+  if (!saved)
+    return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(saved);
+  } catch {
+    return null;
+  }
+  if (typeof parsed?.participantsText !== "string" || !Array.isArray(parsed.drawnParticipants) || !parsed.drawnParticipants.every((p) => typeof p === "string")) {
+    return null;
+  }
+  return {
+    participantsText: parsed.participantsText,
+    drawnParticipants: parsed.drawnParticipants
+  };
+}
+
 // script.ts
 var STORAGE_KEY = "luckyDrawHistory";
 var SESSION_KEY = "luckyDrawSession";
@@ -88,25 +141,15 @@ function showNotification(message) {
   }, 3000);
 }
 function showConfirm(message, onConfirm) {
-  const modal = document.getElementById("confirm-modal");
+  const dialog = document.getElementById("confirm-modal");
   const messageEl = document.getElementById("confirm-message");
-  const confirmBtn = document.getElementById("confirm-ok-btn");
-  const cancelBtn = document.getElementById("confirm-cancel-btn");
   messageEl.textContent = message;
-  modal.classList.add("show");
-  const handleConfirm = () => {
-    modal.classList.remove("show");
-    confirmBtn.removeEventListener("click", handleConfirm);
-    cancelBtn.removeEventListener("click", handleCancel);
-    onConfirm();
-  };
-  const handleCancel = () => {
-    modal.classList.remove("show");
-    confirmBtn.removeEventListener("click", handleConfirm);
-    cancelBtn.removeEventListener("click", handleCancel);
-  };
-  confirmBtn.addEventListener("click", handleConfirm);
-  cancelBtn.addEventListener("click", handleCancel);
+  dialog.returnValue = "";
+  dialog.addEventListener("close", () => {
+    if (dialog.returnValue === "ok")
+      onConfirm();
+  }, { once: true });
+  dialog.showModal();
 }
 function init() {
   loadHistory();
@@ -129,7 +172,7 @@ function attachEventListeners() {
   elements.clearHistoryBtn.addEventListener("click", handleClearHistory);
   elements.drawCountInput.addEventListener("input", validateDrawCount);
   elements.drawCountInput.addEventListener("change", () => {
-    elements.drawCountInput.value = String(getDrawCount());
+    elements.drawCountInput.value = String(parseDrawCount(elements.drawCountInput.value));
   });
   elements.allowDuplicateCheckbox.addEventListener("change", () => {
     updateParticipantCount();
@@ -137,11 +180,11 @@ function attachEventListeners() {
   });
 }
 function updateParticipantCount() {
-  const names = getInputNames();
-  const participants = [...new Set(names)];
+  const names = parseNames(elements.participantsInput.value);
+  const participants = uniqueNames(names);
   state.participants = participants;
   elements.participantCount.textContent = String(participants.length);
-  const remaining = excludeDrawn(participants).length;
+  const remaining = excludeDrawn(participants, state.drawnParticipants).length;
   const showRemaining = !elements.allowDuplicateCheckbox.checked && remaining < participants.length;
   elements.remainingInfo.textContent = showRemaining ? `（剩餘可抽 ${remaining} 人）` : "";
   const duplicateCount = names.length - participants.length;
@@ -161,17 +204,6 @@ function setDrawing(isDrawing) {
   elements.allowDuplicateCheckbox.disabled = isDrawing;
   updateDrawButton();
 }
-function getInputNames() {
-  return elements.participantsInput.value.split(`
-`).map((line) => line.trim()).filter((line) => line.length > 0);
-}
-function excludeDrawn(participants) {
-  const drawnSet = new Set(state.drawnParticipants);
-  return participants.filter((p) => !drawnSet.has(p));
-}
-function getDrawCount() {
-  return Math.max(1, Number.parseInt(elements.drawCountInput.value, 10) || 1);
-}
 function validateDrawCount() {
   const drawCount = Number.parseInt(elements.drawCountInput.value, 10);
   const maxCount = state.participants.length;
@@ -187,25 +219,25 @@ function validateDrawCount() {
 function handleDraw() {
   if (state.isDrawing)
     return;
-  const drawCount = getDrawCount();
+  const drawCount = parseDrawCount(elements.drawCountInput.value);
   const allowDuplicate = elements.allowDuplicateCheckbox.checked;
   if (state.participants.length === 0) {
     showNotification("請先輸入參與者名單");
     return;
   }
+  const candidates = allowDuplicate ? [...state.participants] : excludeDrawn(state.participants, state.drawnParticipants);
   if (!allowDuplicate) {
-    const available = excludeDrawn(state.participants);
-    if (available.length === 0) {
+    if (candidates.length === 0) {
       showNotification("所有參與者都已抽中！");
       return;
     }
-    if (drawCount > available.length) {
-      showNotification(`抽取人數（${drawCount}）不能超過剩餘可抽人數（${available.length}）`);
+    if (drawCount > candidates.length) {
+      showNotification(`抽取人數（${drawCount}）不能超過剩餘可抽人數（${candidates.length}）`);
       return;
     }
   }
   performDrawAnimation({
-    participants: [...state.participants],
+    candidates,
     count: drawCount,
     allowDuplicate,
     title: elements.drawTitleInput.value.trim()
@@ -225,11 +257,13 @@ function performDrawAnimation(request) {
   clearAnimationTimers();
   setDrawing(true);
   elements.resultActions.classList.remove("show");
-  showRollingAnimation(request);
+  showRollingAnimation(request.candidates);
+  scrollToResult();
   const timeoutId = setTimeout(() => {
-    const winners = drawWinners(request);
+    const winners = drawWinners(request.candidates, request.count, request.allowDuplicate);
     displayResults(winners, request.title);
     saveToHistory(winners, request.title);
+    scrollToResult();
     if (!request.allowDuplicate) {
       state.drawnParticipants.push(...winners);
       updateParticipantCount();
@@ -238,21 +272,19 @@ function performDrawAnimation(request) {
   }, DRAW_ANIMATION_DURATION);
   state.activeTimeouts.push(timeoutId);
 }
-function showRollingAnimation({
-  participants,
-  allowDuplicate
-}) {
-  const availableParticipants = allowDuplicate ? [...participants] : excludeDrawn(participants);
-  if (availableParticipants.length === 0) {
-    return;
-  }
+function showRollingAnimation(candidates) {
+  const reduceMotion = prefersReducedMotion();
   elements.resultDisplay.innerHTML = '<div class="rolling-animation"></div>';
   const rollingElement = elements.resultDisplay.querySelector(".rolling-animation");
+  if (reduceMotion) {
+    rollingElement.textContent = "\uD83C\uDFAF 抽獎中...";
+  }
   let counter = 0;
   const interval = setInterval(() => {
-    const randomIndex = Math.floor(Math.random() * availableParticipants.length);
-    const randomName = availableParticipants[randomIndex];
-    rollingElement.textContent = `\uD83C\uDFAF ${randomName}`;
+    if (!reduceMotion) {
+      const randomName = candidates[randomInt(candidates.length)];
+      rollingElement.textContent = `\uD83C\uDFAF ${randomName}`;
+    }
     playRollingSound();
     counter++;
     if (counter >= MAX_ROLLS) {
@@ -265,27 +297,14 @@ function showRollingAnimation({
   }, ROLL_INTERVAL);
   state.activeIntervals.push(interval);
 }
-function drawWinners({
-  participants,
-  count,
-  allowDuplicate
-}) {
-  const winners = [];
-  const availableParticipants = allowDuplicate ? [...participants] : excludeDrawn(participants);
-  if (availableParticipants.length === 0) {
-    return [];
-  }
-  for (let i = 0;i < count; i++) {
-    if (availableParticipants.length === 0)
-      break;
-    const randomIndex = Math.floor(Math.random() * availableParticipants.length);
-    const winner = availableParticipants[randomIndex];
-    winners.push(winner);
-    if (!allowDuplicate) {
-      availableParticipants.splice(randomIndex, 1);
-    }
-  }
-  return winners;
+function scrollToResult() {
+  const { top } = elements.resultDisplay.getBoundingClientRect();
+  if (top >= 0 && top <= window.innerHeight / 2)
+    return;
+  elements.drawBtn.scrollIntoView({
+    behavior: prefersReducedMotion() ? "auto" : "smooth",
+    block: "start"
+  });
 }
 function displayResults(winners, drawTitle) {
   if (winners.length === 0) {
@@ -401,17 +420,7 @@ function restoreSession() {
 }
 function loadSession() {
   try {
-    const saved = localStorage.getItem(SESSION_KEY);
-    if (!saved)
-      return null;
-    const parsed = JSON.parse(saved);
-    if (typeof parsed?.participantsText !== "string" || !Array.isArray(parsed.drawnParticipants) || !parsed.drawnParticipants.every((p) => typeof p === "string")) {
-      return null;
-    }
-    return {
-      participantsText: parsed.participantsText,
-      drawnParticipants: parsed.drawnParticipants
-    };
+    return parseSession(localStorage.getItem(SESSION_KEY));
   } catch (err) {
     console.error("無法載入名單:", err);
     return null;
@@ -479,6 +488,9 @@ function handleClearHistory() {
     localStorage.removeItem(STORAGE_KEY);
     renderHistory();
   });
+}
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 function formatDateTime(date) {
   return date.toLocaleString("zh-TW", { hour12: false });

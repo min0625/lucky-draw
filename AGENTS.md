@@ -36,6 +36,7 @@ Lucky Draw 是一個純前端的抽獎網頁工具，協助 AI 代理與開發�
 - 本地伺服器：`bun run serve`
 - 建置 TypeScript：`bun run build`
 - 代碼品質檢查：`bun run check`
+- 自動化測試：`bun run test`
 
 
 ## 主要指令（Key Commands）
@@ -46,6 +47,7 @@ Lucky Draw 是一個純前端的抽獎網頁工具，協助 AI 代理與開發�
 - `bun run check:type`：僅執行 TypeScript 型別檢查
 - `bun run check:biome`：僅執行 Biome 代碼品質檢查
 - `bun run fix`：Biome 檢查並自動修復（推薦）
+- `bun run test`：執行抽獎與名單邏輯的自動化測試
 
 
 ## 專案概覽（Project Overview）
@@ -59,8 +61,10 @@ Lucky Draw 是一個純前端的抽獎網頁工具，協助 AI 代理與開發�
 **檔案結構與說明：**
 - `index.html`：主頁面，抽獎 UI 與入口
 - `styles.css`：全站樣式表，含主題色與響應式設計
-- `script.ts`：主要 TypeScript 原始碼，包含抽獎流程
-- `script.js`：編譯後的 JavaScript（由 `bun run build` 產生，勿手動修改）
+- `script.ts`：主要 TypeScript 原始碼，包含畫面操作與抽獎流程
+- `draw.ts`：抽獎與名單的核心邏輯，不依賴 DOM，由 `script.ts` 引用
+- `draw.test.ts`：`draw.ts` 的自動化測試
+- `script.js`：編譯後的 JavaScript（由 `bun run build` 將 `script.ts` 與 `draw.ts` 打包產生，勿手動修改）
 - `tsconfig.json`：TypeScript 編譯器設定
 - `biome.json`：Biome linter/formatter 設定
 - `.gitignore`：Git 忽略清單
@@ -79,6 +83,10 @@ Lucky Draw 是一個純前端的抽獎網頁工具，協助 AI 代理與開發�
 
 
 ## 測試說明（Testing Instructions）
+
+**自動化測試：**
+- 執行 `bun run test`，PR 也會由 CI 自動執行
+- 修改抽獎或名單邏輯時，需在 `draw.test.ts` 補上對應測試
 
 **功能測試：**
 - 於瀏覽器開啟 `index.html` 進行手動測試
@@ -141,7 +149,7 @@ docs(readme): update setup instructions
 ## Pull Request 規範
 
 - PR 標題格式：`<type>: <description>`
-- 提交前必須執行 `bun run check` 並修正所有問題
+- 提交前必須執行 `bun run check` 與 `bun run test` 並修正所有問題
 - 需於主流瀏覽器測試功能與相容性
 - 說明變更內容與動機
 - 保持 commit 歷史清晰、乾淨

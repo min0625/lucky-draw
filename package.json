@@ -9,7 +9,8 @@
     "fix": "biome check --write .",
     "check:type": "tsc --noEmit",
     "check:biome": "biome check .",
-    "check": "bun run check:type && bun run check:biome"
+    "check": "bun run check:type && bun run check:biome",
+    "test": "bun test"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.12",

@@ -77,6 +77,9 @@ bun run serve       # 啟動本地伺服器
   - `bun run check:biome`：僅執行 Biome 代碼品質檢查
   - `bun run fix`：自動修正格式
 
+- **自動化測試**：
+  - `bun run test`：測試抽獎與名單邏輯（`draw.ts`）
+
 - **開發規範**：
   - 請詳閱 [AGENTS.md](AGENTS.md)（HTML/CSS/JS 命名、結構、提交訊息、PR 流程等）
   - 違反規範將不予合併
@@ -120,6 +123,9 @@ A: 不會，所有資料僅存於你的瀏覽器。
 
 **Q: 名單會留在瀏覽器裡嗎？**
 A: 會。名單與已抽中者會存於 LocalStorage，重新整理後仍可繼續抽獎。使用共用電腦時，請在結束後按「清空名單」與「清除記錄」。
+
+**Q: 抽獎公平嗎？**
+A: 每位參與者的中獎機率相同。抽獎使用瀏覽器內建的加密等級亂數（`crypto.getRandomValues()`），原始碼公開可供檢視。
 
 **Q: 可以自訂抽獎動畫或樣式嗎？**
 A: 歡迎 Fork 或修改原始碼，並依 [AGENTS.md](AGENTS.md) 貢獻規範提交 PR。
