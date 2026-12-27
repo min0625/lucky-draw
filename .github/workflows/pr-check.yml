@@ -23,10 +23,10 @@ jobs:
       - name: Build
         run: bun run build
 
-      - name: Verify script.js is up-to-date
+      - name: Verify build output is up-to-date
         run: |
-          if ! git diff --quiet script.js; then
-            echo "::error::script.js is out of date. Please run 'bun run build' and commit the result."
+          if ! git diff --quiet script.js index.html; then
+            echo "::error::script.js or the asset versions in index.html are out of date. Please run 'bun run build' and commit the result."
             exit 1
           fi
 

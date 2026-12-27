@@ -68,7 +68,8 @@ bun run serve       # 啟動本地伺服器
 ## 🧑‍💻 開發與貢獻
 
 - **建置**：
-  - `bun run build`：編譯 TypeScript（`script.ts` → `script.js`）
+  - `bun run build`：編譯 TypeScript（`script.ts` → `script.js`），並更新 `index.html` 中的檔案版本
+  - 修改 `.ts` 或 `styles.css` 後都需重新建置
 
 - **代碼檢查/格式化**：
   - 使用 [Biome](https://biomejs.dev/) 與 TypeScript 工具

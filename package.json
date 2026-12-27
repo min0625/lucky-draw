@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "serve": "bunx serve .",
-    "build": "bun build script.ts --outfile script.js --target browser",
+    "build": "bun build script.ts --outfile script.js --target browser && bun run scripts/version-assets.ts",
     "fix": "biome check --write .",
     "check:type": "tsc --noEmit",
     "check:biome": "biome check .",
