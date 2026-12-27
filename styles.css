@@ -324,6 +324,42 @@ textarea:focus {
   display: flex;
 }
 
+/* ===== 已抽中名單 ===== */
+.drawn-section {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.drawn-section summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.drawn-list {
+  max-height: 300px;
+  margin-top: 0.75rem;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.drawn-list h3 {
+  margin-bottom: 0.25rem;
+  font-size: 1rem;
+  color: var(--accent-color);
+}
+
+.drawn-list ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.25rem 1rem;
+  list-style-position: inside;
+}
+
+.drawn-list ol:not(:last-child) {
+  margin-bottom: 1rem;
+}
+
 /* ===== 歷史記錄 ===== */
 .history-list {
   max-height: 300px;
