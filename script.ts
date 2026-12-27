@@ -3,6 +3,17 @@
  * 純前端實作，所有資料僅存於瀏覽器本地
  */
 
+import {
+  type DrawSession,
+  drawWinners,
+  excludeDrawn,
+  parseDrawCount,
+  parseNames,
+  parseSession,
+  randomInt,
+  uniqueNames,
+} from "./draw";
+
 // ===== 常數定義 =====
 const STORAGE_KEY = "luckyDrawHistory";
 const SESSION_KEY = "luckyDrawSession"; // 名單與已抽中者，供重新整理後還原
@@ -21,14 +32,9 @@ interface DrawRecord {
   count: number;
 }
 
-interface DrawSession {
-  participantsText: string;
-  drawnParticipants: string[];
-}
-
 // 按下抽獎當下的設定快照，避免動畫期間的變更影響結果
 interface DrawRequest {
-  participants: string[];
+  candidates: string[];
   count: number;
   allowDuplicate: boolean;
   title: string;
@@ -181,33 +187,20 @@ function showNotification(message: string): void {
 
 // ===== 確認對話框 =====
 function showConfirm(message: string, onConfirm: () => void): void {
-  const modal = document.getElementById("confirm-modal") as HTMLElement;
+  const dialog = document.getElementById("confirm-modal") as HTMLDialogElement;
   const messageEl = document.getElementById("confirm-message") as HTMLElement;
-  const confirmBtn = document.getElementById(
-    "confirm-ok-btn"
-  ) as HTMLButtonElement;
-  const cancelBtn = document.getElementById(
-    "confirm-cancel-btn"
-  ) as HTMLButtonElement;
 
   messageEl.textContent = message;
-  modal.classList.add("show");
-
-  const handleConfirm = () => {
-    modal.classList.remove("show");
-    confirmBtn.removeEventListener("click", handleConfirm);
-    cancelBtn.removeEventListener("click", handleCancel);
-    onConfirm();
-  };
-
-  const handleCancel = () => {
-    modal.classList.remove("show");
-    confirmBtn.removeEventListener("click", handleConfirm);
-    cancelBtn.removeEventListener("click", handleCancel);
-  };
-
-  confirmBtn.addEventListener("click", handleConfirm);
-  cancelBtn.addEventListener("click", handleCancel);
+  // 按 Esc 關閉時不會更新 returnValue，需先清除上一次的結果以免誤判為確定
+  dialog.returnValue = "";
+  dialog.addEventListener(
+    "close",
+    () => {
+      if (dialog.returnValue === "ok") onConfirm();
+    },
+    { once: true }
+  );
+  dialog.showModal();
 }
 
 // ===== 初始化 =====
@@ -236,7 +229,9 @@ function attachEventListeners(): void {
   elements.drawCountInput.addEventListener("input", validateDrawCount);
   // 離開欄位時補上實際會使用的數字（例如留空或輸入小數）
   elements.drawCountInput.addEventListener("change", () => {
-    elements.drawCountInput.value = String(getDrawCount());
+    elements.drawCountInput.value = String(
+      parseDrawCount(elements.drawCountInput.value)
+    );
   });
   elements.allowDuplicateCheckbox.addEventListener("change", () => {
     updateParticipantCount();
@@ -246,13 +241,13 @@ function attachEventListeners(): void {
 
 // ===== 更新參與人數 =====
 function updateParticipantCount(): void {
-  const names = getInputNames();
-  const participants = [...new Set(names)]; // 去除重複
+  const names = parseNames(elements.participantsInput.value);
+  const participants = uniqueNames(names);
   state.participants = participants;
   elements.participantCount.textContent = String(participants.length);
 
   // 有人已抽中而不會再被抽到時，顯示剩餘人數
-  const remaining = excludeDrawn(participants).length;
+  const remaining = excludeDrawn(participants, state.drawnParticipants).length;
   const showRemaining =
     !elements.allowDuplicateCheckbox.checked && remaining < participants.length;
   elements.remainingInfo.textContent = showRemaining
@@ -290,25 +285,6 @@ function setDrawing(isDrawing: boolean): void {
   updateDrawButton();
 }
 
-// ===== 取得輸入的名字（尚未去除重複）=====
-function getInputNames(): string[] {
-  return elements.participantsInput.value
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-}
-
-// ===== 排除已抽中的參與者 =====
-function excludeDrawn(participants: string[]): string[] {
-  const drawnSet = new Set(state.drawnParticipants);
-  return participants.filter((p) => !drawnSet.has(p));
-}
-
-// ===== 取得抽取人數 =====
-function getDrawCount(): number {
-  return Math.max(1, Number.parseInt(elements.drawCountInput.value, 10) || 1);
-}
-
 // ===== 驗證抽取人數 =====
 function validateDrawCount(): void {
   const drawCount = Number.parseInt(elements.drawCountInput.value, 10);
@@ -329,7 +305,7 @@ function validateDrawCount(): void {
 function handleDraw(): void {
   if (state.isDrawing) return;
 
-  const drawCount = getDrawCount();
+  const drawCount = parseDrawCount(elements.drawCountInput.value);
   const allowDuplicate = elements.allowDuplicateCheckbox.checked;
 
   if (state.participants.length === 0) {
@@ -337,15 +313,18 @@ function handleDraw(): void {
     return;
   }
 
+  const candidates = allowDuplicate
+    ? [...state.participants]
+    : excludeDrawn(state.participants, state.drawnParticipants);
+
   if (!allowDuplicate) {
-    const available = excludeDrawn(state.participants);
-    if (available.length === 0) {
+    if (candidates.length === 0) {
       showNotification("所有參與者都已抽中！");
       return;
     }
-    if (drawCount > available.length) {
+    if (drawCount > candidates.length) {
       showNotification(
-        `抽取人數（${drawCount}）不能超過剩餘可抽人數（${available.length}）`
+        `抽取人數（${drawCount}）不能超過剩餘可抽人數（${candidates.length}）`
       );
       return;
     }
@@ -353,7 +332,7 @@ function handleDraw(): void {
 
   // 執行抽獎動畫
   performDrawAnimation({
-    participants: [...state.participants],
+    candidates,
     count: drawCount,
     allowDuplicate,
     title: elements.drawTitleInput.value.trim(),
@@ -384,18 +363,26 @@ function performDrawAnimation(request: DrawRequest): void {
   elements.resultActions.classList.remove("show");
 
   // 顯示滾動動畫
-  showRollingAnimation(request);
+  showRollingAnimation(request.candidates);
+  scrollToResult();
 
   // 在動畫結束後顯示結果
   const timeoutId = setTimeout(() => {
     // 執行抽獎
-    const winners = drawWinners(request);
+    const winners = drawWinners(
+      request.candidates,
+      request.count,
+      request.allowDuplicate
+    );
 
     // 顯示結果（全部顯示完後才解除鎖定）
     displayResults(winners, request.title);
 
     // 儲存記錄
     saveToHistory(winners, request.title);
+
+    // 首次抽獎前頁面較短，可能捲不到定位；結果出現後再對齊一次
+    scrollToResult();
 
     // 更新已抽中名單
     if (!request.allowDuplicate) {
@@ -409,30 +396,25 @@ function performDrawAnimation(request: DrawRequest): void {
 }
 
 // ===== 顯示滾動動畫 =====
-function showRollingAnimation({
-  participants,
-  allowDuplicate,
-}: DrawRequest): void {
-  const availableParticipants = allowDuplicate
-    ? [...participants]
-    : excludeDrawn(participants);
-
-  if (availableParticipants.length === 0) {
-    return;
-  }
+function showRollingAnimation(candidates: string[]): void {
+  // 使用者偏好減少動態效果時，以靜態文字取代快速切換的名字
+  const reduceMotion = prefersReducedMotion();
 
   elements.resultDisplay.innerHTML = '<div class="rolling-animation"></div>';
   const rollingElement = elements.resultDisplay.querySelector(
     ".rolling-animation"
   ) as HTMLElement;
 
+  if (reduceMotion) {
+    rollingElement.textContent = "🎯 抽獎中...";
+  }
+
   let counter = 0;
   const interval = setInterval(() => {
-    const randomIndex = Math.floor(
-      Math.random() * availableParticipants.length
-    );
-    const randomName = availableParticipants[randomIndex];
-    rollingElement.textContent = `🎯 ${randomName}`;
+    if (!reduceMotion) {
+      const randomName = candidates[randomInt(candidates.length)];
+      rollingElement.textContent = `🎯 ${randomName}`;
+    }
 
     // 播放滾動音效
     playRollingSound();
@@ -451,36 +433,17 @@ function showRollingAnimation({
   state.activeIntervals.push(interval);
 }
 
-// ===== 抽獎邏輯 =====
-function drawWinners({
-  participants,
-  count,
-  allowDuplicate,
-}: DrawRequest): string[] {
-  const winners: string[] = [];
-  const availableParticipants = allowDuplicate
-    ? [...participants]
-    : excludeDrawn(participants);
+// ===== 捲動到結果 =====
+// 結果不在畫面上半部時（常見於手機），將抽獎按鈕捲到頂端，
+// 讓結果緊接在下方，也能直接再抽一次
+function scrollToResult(): void {
+  const { top } = elements.resultDisplay.getBoundingClientRect();
+  if (top >= 0 && top <= window.innerHeight / 2) return;
 
-  if (availableParticipants.length === 0) {
-    return [];
-  }
-
-  for (let i = 0; i < count; i++) {
-    if (availableParticipants.length === 0) break;
-
-    const randomIndex = Math.floor(
-      Math.random() * availableParticipants.length
-    );
-    const winner = availableParticipants[randomIndex];
-    winners.push(winner);
-
-    if (!allowDuplicate) {
-      availableParticipants.splice(randomIndex, 1);
-    }
-  }
-
-  return winners;
+  elements.drawBtn.scrollIntoView({
+    behavior: prefersReducedMotion() ? "auto" : "smooth",
+    block: "start",
+  });
 }
 
 // ===== 顯示結果 =====
@@ -644,21 +607,7 @@ function restoreSession(): void {
 
 function loadSession(): DrawSession | null {
   try {
-    const saved = localStorage.getItem(SESSION_KEY);
-    if (!saved) return null;
-
-    const parsed = JSON.parse(saved) as Partial<DrawSession> | null;
-    if (
-      typeof parsed?.participantsText !== "string" ||
-      !Array.isArray(parsed.drawnParticipants) ||
-      !parsed.drawnParticipants.every((p: unknown) => typeof p === "string")
-    ) {
-      return null;
-    }
-    return {
-      participantsText: parsed.participantsText,
-      drawnParticipants: parsed.drawnParticipants,
-    };
+    return parseSession(localStorage.getItem(SESSION_KEY));
   } catch (err) {
     console.error("無法載入名單:", err);
     return null;
@@ -758,6 +707,10 @@ function handleClearHistory(): void {
 }
 
 // ===== 工具函式 =====
+function prefersReducedMotion(): boolean {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function formatDateTime(date: Date): string {
   return date.toLocaleString("zh-TW", { hour12: false });
 }

@@ -219,29 +219,27 @@
     ></div>
 
     <!-- 確認對話框 -->
-    <div
-      id="confirm-modal"
-      class="modal-overlay"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="confirm-message"
-    >
-      <div class="modal">
-        <p id="confirm-message"></p>
-        <div class="modal-actions">
-          <button
-            id="confirm-cancel-btn"
-            type="button"
-            class="btn btn-secondary"
-          >
-            取消
-          </button>
-          <button id="confirm-ok-btn" type="button" class="btn btn-primary">
-            確定
-          </button>
-        </div>
-      </div>
-    </div>
+    <dialog id="confirm-modal" class="modal" aria-labelledby="confirm-message">
+      <p id="confirm-message"></p>
+      <form method="dialog" class="modal-actions">
+        <button
+          id="confirm-cancel-btn"
+          type="submit"
+          value="cancel"
+          class="btn btn-secondary"
+        >
+          取消
+        </button>
+        <button
+          id="confirm-ok-btn"
+          type="submit"
+          value="ok"
+          class="btn btn-primary"
+        >
+          確定
+        </button>
+      </form>
+    </dialog>
 
     <script src="script.js"></script>
   </body>

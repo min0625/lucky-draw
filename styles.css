@@ -3,6 +3,7 @@
   color-scheme: light dark;
   --primary-color: #4f46e5;
   --primary-hover: #4338ca;
+  --accent-color: #4f46e5; /* 文字、連結與聚焦框，深色模式需較亮 */
   --secondary-color: #64748b;
   --secondary-hover: #475569;
   --success-color: #10b981;
@@ -22,6 +23,7 @@
 /* ===== 深色模式 ===== */
 @media (prefers-color-scheme: dark) {
   :root {
+    --accent-color: #a5b4fc;
     --background-color: #0f172a;
     --card-background: #1e293b;
     --text-color: #f1f5f9;
@@ -66,7 +68,7 @@ header {
 header h1 {
   font-size: 2.5rem;
   margin-bottom: 0.5rem;
-  color: var(--primary-color);
+  color: var(--accent-color);
 }
 
 .subtitle {
@@ -116,7 +118,7 @@ textarea {
 
 textarea:focus {
   outline: none;
-  border-color: var(--primary-color);
+  border-color: var(--accent-color);
 }
 
 .input-info {
@@ -132,7 +134,7 @@ textarea:focus {
 }
 
 .participant-count strong {
-  color: var(--primary-color);
+  color: var(--accent-color);
   font-size: 1.2rem;
 }
 
@@ -179,7 +181,7 @@ textarea:focus {
 .settings-group input[type="text"]:focus,
 .settings-group input[type="number"]:focus {
   outline: none;
-  border-color: var(--primary-color);
+  border-color: var(--accent-color);
 }
 
 .checkbox-label {
@@ -222,6 +224,10 @@ textarea:focus {
   padding: 1rem;
 }
 
+#draw-btn {
+  scroll-margin-top: var(--spacing);
+}
+
 .btn-primary:hover:not(:disabled) {
   background-color: var(--primary-hover);
   transform: translateY(-2px);
@@ -257,7 +263,7 @@ textarea:focus {
   text-align: center;
   font-size: 1.5rem;
   font-weight: 700;
-  color: var(--primary-color);
+  color: var(--accent-color);
   margin-bottom: 0.5rem;
   animation: slideIn 0.3s ease-out;
 }
@@ -288,7 +294,7 @@ textarea:focus {
   text-align: center;
   font-size: 2rem;
   font-weight: 700;
-  color: var(--primary-color);
+  color: var(--accent-color);
   animation: pulse 0.5s ease-in-out infinite;
   min-height: 80px;
   display: flex;
@@ -360,7 +366,7 @@ footer {
 }
 
 footer a {
-  color: var(--primary-color);
+  color: var(--accent-color);
   text-decoration: none;
 }
 
@@ -404,17 +410,9 @@ footer a:hover {
   }
 }
 
-/* ===== 無障礙性 ===== */
-@media (prefers-reduced-motion: reduce) {
-  * {
-    animation: none;
-    transition: none;
-  }
-}
-
-/* 聚焦樣式 */
+/* ===== 聚焦樣式 ===== */
 *:focus-visible {
-  outline: 2px solid var(--primary-color);
+  outline: 2px solid var(--accent-color);
   outline-offset: 2px;
 }
 
@@ -445,33 +443,32 @@ footer a:hover {
 }
 
 /* ===== 確認對話框 ===== */
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgb(0 0 0 / 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1100;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transition: opacity 0.2s ease;
-}
-
-.modal-overlay.show {
-  opacity: 1;
-  visibility: visible;
-  pointer-events: auto;
-}
-
 .modal {
+  margin: auto;
+  border: none;
   background: var(--card-background);
   border-radius: var(--radius);
   padding: 2rem;
   max-width: 400px;
   width: 90%;
   box-shadow: var(--shadow-lg);
+}
+
+.modal[open] {
+  animation: fadeIn 0.2s ease;
+}
+
+.modal::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .modal p {
@@ -489,4 +486,14 @@ footer a:hover {
   width: auto;
   font-size: 1rem;
   padding: 0.75rem 1.5rem;
+}
+
+/* ===== 減少動態效果 ===== */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    /* biome-ignore lint/complexity/noImportantStyles: 需蓋過各 class 自己的動畫設定 */
+    animation: none !important;
+    /* biome-ignore lint/complexity/noImportantStyles: 需蓋過各 class 自己的動畫設定 */
+    transition: none !important;
+  }
 }
