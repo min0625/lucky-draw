@@ -136,6 +136,15 @@ textarea:focus {
   font-size: 1.2rem;
 }
 
+.input-hint {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+}
+
+.input-hint:empty {
+  display: none;
+}
+
 /* ===== 設定區域 ===== */
 .settings-group {
   display: grid;

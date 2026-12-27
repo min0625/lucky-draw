@@ -1,5 +1,6 @@
 // script.ts
 var STORAGE_KEY = "luckyDrawHistory";
+var SESSION_KEY = "luckyDrawSession";
 var MAX_HISTORY = 50;
 var DRAW_ANIMATION_DURATION = 1500;
 var MAX_ROLLS = 30;
@@ -9,6 +10,8 @@ var MAX_REVEAL_DURATION = 3000;
 var elements = {
   participantsInput: document.getElementById("participants"),
   participantCount: document.getElementById("count"),
+  remainingInfo: document.getElementById("remaining-info"),
+  duplicateInfo: document.getElementById("duplicate-info"),
   drawTitleInput: document.getElementById("draw-title"),
   drawCountInput: document.getElementById("draw-count"),
   allowDuplicateCheckbox: document.getElementById("allow-duplicate"),
@@ -108,25 +111,41 @@ function showConfirm(message, onConfirm) {
 function init() {
   loadHistory();
   setDrawing(false);
+  restoreSession();
   updateParticipantCount();
   renderHistory();
   attachEventListeners();
   updateCopyrightYear();
 }
 function attachEventListeners() {
-  elements.participantsInput.addEventListener("input", updateParticipantCount);
+  elements.participantsInput.addEventListener("input", () => {
+    updateParticipantCount();
+    saveSession();
+  });
   elements.drawBtn.addEventListener("click", handleDraw);
   elements.clearBtn.addEventListener("click", handleClear);
   elements.resetBtn.addEventListener("click", handleReset);
   elements.copyBtn.addEventListener("click", handleCopy);
   elements.clearHistoryBtn.addEventListener("click", handleClearHistory);
   elements.drawCountInput.addEventListener("input", validateDrawCount);
-  elements.allowDuplicateCheckbox.addEventListener("change", validateDrawCount);
+  elements.drawCountInput.addEventListener("change", () => {
+    elements.drawCountInput.value = String(getDrawCount());
+  });
+  elements.allowDuplicateCheckbox.addEventListener("change", () => {
+    updateParticipantCount();
+    validateDrawCount();
+  });
 }
 function updateParticipantCount() {
-  const participants = getParticipants();
+  const names = getInputNames();
+  const participants = [...new Set(names)];
   state.participants = participants;
   elements.participantCount.textContent = String(participants.length);
+  const remaining = excludeDrawn(participants).length;
+  const showRemaining = !elements.allowDuplicateCheckbox.checked && remaining < participants.length;
+  elements.remainingInfo.textContent = showRemaining ? `（剩餘可抽 ${remaining} 人）` : "";
+  const duplicateCount = names.length - participants.length;
+  elements.duplicateInfo.textContent = duplicateCount > 0 ? `已移除 ${duplicateCount} 筆重複。若是同名的不同人，請加註區分，例如「王小明（業務部）」。` : "";
   updateDrawButton();
 }
 function updateDrawButton() {
@@ -142,13 +161,19 @@ function setDrawing(isDrawing) {
   elements.allowDuplicateCheckbox.disabled = isDrawing;
   updateDrawButton();
 }
-function getParticipants() {
-  const text = elements.participantsInput.value;
-  return text.split(`
-`).map((line) => line.trim()).filter((line) => line.length > 0).filter((name, index, self) => self.indexOf(name) === index);
+function getInputNames() {
+  return elements.participantsInput.value.split(`
+`).map((line) => line.trim()).filter((line) => line.length > 0);
+}
+function excludeDrawn(participants) {
+  const drawnSet = new Set(state.drawnParticipants);
+  return participants.filter((p) => !drawnSet.has(p));
+}
+function getDrawCount() {
+  return Math.max(1, Number.parseInt(elements.drawCountInput.value, 10) || 1);
 }
 function validateDrawCount() {
-  const drawCount = Number.parseInt(elements.drawCountInput.value, 10) || 1;
+  const drawCount = Number.parseInt(elements.drawCountInput.value, 10);
   const maxCount = state.participants.length;
   const allowDuplicate = elements.allowDuplicateCheckbox.checked;
   if (drawCount < 1) {
@@ -162,15 +187,14 @@ function validateDrawCount() {
 function handleDraw() {
   if (state.isDrawing)
     return;
-  const drawCount = Number.parseInt(elements.drawCountInput.value, 10) || 1;
+  const drawCount = getDrawCount();
   const allowDuplicate = elements.allowDuplicateCheckbox.checked;
   if (state.participants.length === 0) {
     showNotification("請先輸入參與者名單");
     return;
   }
   if (!allowDuplicate) {
-    const drawnSet = new Set(state.drawnParticipants);
-    const available = state.participants.filter((p) => !drawnSet.has(p));
+    const available = excludeDrawn(state.participants);
     if (available.length === 0) {
       showNotification("所有參與者都已抽中！");
       return;
@@ -208,6 +232,8 @@ function performDrawAnimation(request) {
     saveToHistory(winners, request.title);
     if (!request.allowDuplicate) {
       state.drawnParticipants.push(...winners);
+      updateParticipantCount();
+      saveSession();
     }
   }, DRAW_ANIMATION_DURATION);
   state.activeTimeouts.push(timeoutId);
@@ -216,8 +242,7 @@ function showRollingAnimation({
   participants,
   allowDuplicate
 }) {
-  const drawnSet = new Set(state.drawnParticipants);
-  const availableParticipants = allowDuplicate ? [...participants] : participants.filter((p) => !drawnSet.has(p));
+  const availableParticipants = allowDuplicate ? [...participants] : excludeDrawn(participants);
   if (availableParticipants.length === 0) {
     return;
   }
@@ -246,8 +271,7 @@ function drawWinners({
   allowDuplicate
 }) {
   const winners = [];
-  const drawnSet = new Set(state.drawnParticipants);
-  const availableParticipants = allowDuplicate ? [...participants] : participants.filter((p) => !drawnSet.has(p));
+  const availableParticipants = allowDuplicate ? [...participants] : excludeDrawn(participants);
   if (availableParticipants.length === 0) {
     return [];
   }
@@ -286,6 +310,7 @@ function displayResults(winners, drawTitle) {
       elements.resultDisplay.appendChild(resultItem);
       if (index === winners.length - 1) {
         const buttonTimeoutId = setTimeout(() => {
+          elements.copyBtn.hidden = false;
           elements.resultActions.classList.add("show");
           setDrawing(false);
           const idx = state.activeTimeouts.indexOf(buttonTimeoutId);
@@ -304,20 +329,30 @@ function displayResults(winners, drawTitle) {
   });
 }
 function handleClear() {
-  if (elements.participantsInput.value.trim() === "")
+  const isEmpty = elements.participantsInput.value.trim() === "";
+  if (isEmpty && state.drawnParticipants.length === 0)
     return;
-  showConfirm("確定要清空名單嗎？", () => {
+  showConfirm("確定要清空名單嗎？已抽中的人也會恢復為可抽（不影響抽獎記錄）。", () => {
     elements.participantsInput.value = "";
+    state.drawnParticipants = [];
     updateParticipantCount();
+    saveSession();
+    if (!elements.resultDisplay.querySelector(".result-item")) {
+      showEmptyResult();
+    }
   });
+}
+function showEmptyResult() {
+  elements.resultDisplay.innerHTML = '<p class="empty-state">尚未進行抽獎</p>';
+  elements.resultActions.classList.remove("show");
 }
 function handleReset() {
   clearAnimationTimers();
   state.drawnParticipants = [];
-  elements.resultDisplay.innerHTML = '<p class="empty-state">尚未進行抽獎</p>';
-  elements.resultActions.classList.remove("show");
+  showEmptyResult();
   setDrawing(false);
   updateParticipantCount();
+  saveSession();
 }
 async function handleCopy() {
   const resultItems = elements.resultDisplay.querySelectorAll(".result-item");
@@ -334,6 +369,52 @@ async function handleCopy() {
     }, 2000);
   } catch (_err) {
     showNotification("無法自動複製，請手動選取結果文字複製");
+  }
+}
+function saveSession() {
+  const session = {
+    participantsText: elements.participantsInput.value,
+    drawnParticipants: state.drawnParticipants
+  };
+  const isEmpty = session.participantsText.trim() === "" && session.drawnParticipants.length === 0;
+  try {
+    if (isEmpty) {
+      localStorage.removeItem(SESSION_KEY);
+    } else {
+      localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    }
+  } catch (err) {
+    console.error("無法儲存名單:", err);
+  }
+}
+function restoreSession() {
+  const session = loadSession();
+  if (!session)
+    return;
+  elements.participantsInput.value = session.participantsText;
+  state.drawnParticipants = session.drawnParticipants;
+  if (session.drawnParticipants.length > 0) {
+    elements.resultDisplay.innerHTML = '<p class="empty-state">已還原上次的抽獎進度，可繼續抽獎，或按「重置」重新開始</p>';
+    elements.copyBtn.hidden = true;
+    elements.resultActions.classList.add("show");
+  }
+}
+function loadSession() {
+  try {
+    const saved = localStorage.getItem(SESSION_KEY);
+    if (!saved)
+      return null;
+    const parsed = JSON.parse(saved);
+    if (typeof parsed?.participantsText !== "string" || !Array.isArray(parsed.drawnParticipants) || !parsed.drawnParticipants.every((p) => typeof p === "string")) {
+      return null;
+    }
+    return {
+      participantsText: parsed.participantsText,
+      drawnParticipants: parsed.drawnParticipants
+    };
+  } catch (err) {
+    console.error("無法載入名單:", err);
+    return null;
   }
 }
 function saveToHistory(winners, drawTitle) {
