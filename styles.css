@@ -337,17 +337,27 @@ textarea:focus {
 }
 
 .drawn-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
-  gap: 0.25rem 1rem;
   max-height: 300px;
   margin-top: 0.75rem;
   overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.drawn-list h3 {
+  margin-bottom: 0.25rem;
+  font-size: 1rem;
+  color: var(--accent-color);
+}
+
+.drawn-list ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr));
+  gap: 0.25rem 1rem;
   list-style-position: inside;
 }
 
-.drawn-list li {
-  overflow-wrap: anywhere;
+.drawn-list ol:not(:last-child) {
+  margin-bottom: 1rem;
 }
 
 /* ===== 歷史記錄 ===== */

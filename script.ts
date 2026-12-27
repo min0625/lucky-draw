@@ -4,9 +4,12 @@
  */
 
 import {
+  type DrawnGroup,
+  type DrawnParticipant,
   type DrawSession,
   drawWinners,
   excludeDrawn,
+  groupByTitle,
   parseDrawCount,
   parseNames,
   parseSession,
@@ -65,7 +68,7 @@ interface Elements {
 
 interface AppState {
   participants: string[];
-  drawnParticipants: string[];
+  drawnParticipants: DrawnParticipant[];
   history: DrawRecord[];
   isDrawing: boolean;
   activeTimeouts: ReturnType<typeof setTimeout>[];
@@ -254,7 +257,7 @@ function updateParticipantCount(): void {
   elements.participantCount.textContent = String(participants.length);
 
   // 有人已抽中而不會再被抽到時，顯示剩餘人數
-  const remaining = excludeDrawn(participants, state.drawnParticipants).length;
+  const remaining = excludeDrawn(participants, getDrawnNames()).length;
   const showRemaining =
     !elements.allowDuplicateCheckbox.checked && remaining < participants.length;
   elements.remainingInfo.textContent = showRemaining
@@ -292,6 +295,11 @@ function setDrawing(isDrawing: boolean): void {
   updateDrawButton();
 }
 
+// ===== 取得已抽中者的名字 =====
+function getDrawnNames(): string[] {
+  return state.drawnParticipants.map((drawn) => drawn.name);
+}
+
 // ===== 驗證抽取人數 =====
 function validateDrawCount(): void {
   const drawCount = Number.parseInt(elements.drawCountInput.value, 10);
@@ -322,7 +330,7 @@ function handleDraw(): void {
 
   const candidates = allowDuplicate
     ? [...state.participants]
-    : excludeDrawn(state.participants, state.drawnParticipants);
+    : excludeDrawn(state.participants, getDrawnNames());
 
   if (!allowDuplicate) {
     if (candidates.length === 0) {
@@ -393,7 +401,8 @@ function performDrawAnimation(request: DrawRequest): void {
 
     // 更新已抽中名單
     if (!request.allowDuplicate) {
-      state.drawnParticipants.push(...winners);
+      const { title } = request;
+      state.drawnParticipants.push(...winners.map((name) => ({ name, title })));
       updateParticipantCount();
       saveSession();
     }
@@ -491,9 +500,10 @@ function displayResults(winners: string[], drawTitle: string): void {
         const buttonTimeoutId = setTimeout(() => {
           elements.copyBtn.hidden = false;
           elements.resultActions.classList.add("show");
-          // 等結果全部顯示完才更新，避免名單提前洩漏中獎者
-          renderDrawnList();
           setDrawing(false);
+          // 等結果全部顯示完才更新，避免提前洩漏中獎者
+          renderDrawnList();
+          renderHistory();
           // 從追蹤清單移除
           const idx = state.activeTimeouts.indexOf(buttonTimeoutId);
           if (idx > -1) {
@@ -515,16 +525,36 @@ function displayResults(winners: string[], drawTitle: string): void {
 }
 
 // ===== 渲染已抽中名單 =====
-// 依抽中順序列出不會再被抽到的人，沒有人時隱藏
+// 依獎品分組列出不會再被抽到的人，沒有人時隱藏
 function renderDrawnList(): void {
-  const items = state.drawnParticipants.map((name) => {
+  const groups = groupByTitle(state.drawnParticipants);
+  // 全部都沒填獎品時，不需要顯示分組標題
+  const showTitles = groups.some((group) => group.title !== "");
+
+  elements.drawnList.replaceChildren(
+    ...groups.flatMap((group) => {
+      const list = createDrawnGroupList(group);
+      return showTitles ? [createDrawnGroupTitle(group), list] : [list];
+    })
+  );
+  elements.drawnCount.textContent = String(state.drawnParticipants.length);
+  elements.drawnSection.hidden = state.drawnParticipants.length === 0;
+}
+
+function createDrawnGroupTitle({ title, names }: DrawnGroup): HTMLElement {
+  const heading = document.createElement("h3");
+  heading.textContent = `${title || "未填獎品"}（${names.length} 人）`;
+  return heading;
+}
+
+function createDrawnGroupList({ names }: DrawnGroup): HTMLElement {
+  const list = document.createElement("ol");
+  for (const name of names) {
     const item = document.createElement("li");
     item.textContent = name;
-    return item;
-  });
-  elements.drawnList.replaceChildren(...items);
-  elements.drawnCount.textContent = String(items.length);
-  elements.drawnSection.hidden = items.length === 0;
+    list.appendChild(item);
+  }
+  return list;
 }
 
 // ===== 清空名單 =====
@@ -703,10 +733,14 @@ function renderHistory(): void {
 
   elements.historySection.classList.remove("hidden");
   elements.historyList.innerHTML = state.history
-    .map((record) => {
+    .map((record, index) => {
       const date = new Date(record.timestamp);
       const timeStr = formatDateTime(date);
-      const winnersStr = record.winners.map((w) => escapeHtml(w)).join("、");
+      // 最新一筆在結果全部顯示完之前先不列出，避免提前洩漏中獎者
+      const isRevealing = state.isDrawing && index === 0;
+      const winnersStr = isRevealing
+        ? "結果顯示中..."
+        : record.winners.map((w) => escapeHtml(w)).join("、");
       const titleStr = record.title ? `【${escapeHtml(record.title)}】` : "";
 
       return `

@@ -10,6 +10,18 @@ function excludeDrawn(participants, drawn) {
   const drawnSet = new Set(drawn);
   return participants.filter((p) => !drawnSet.has(p));
 }
+function groupByTitle(drawn) {
+  const groups = new Map;
+  for (const { name, title } of drawn) {
+    const names = groups.get(title);
+    if (names) {
+      names.push(name);
+    } else {
+      groups.set(title, [name]);
+    }
+  }
+  return [...groups].map(([title, names]) => ({ title, names }));
+}
 function parseDrawCount(value) {
   return Math.max(1, Number.parseInt(value, 10) || 1);
 }
@@ -33,6 +45,14 @@ function drawWinners(candidates, count, allowDuplicate) {
   }
   return winners;
 }
+function parseDrawnParticipant(value) {
+  if (typeof value === "string")
+    return { name: value, title: "" };
+  const { name, title } = value ?? {};
+  if (typeof name !== "string" || typeof title !== "string")
+    return null;
+  return { name, title };
+}
 function parseSession(saved) {
   if (!saved)
     return null;
@@ -42,13 +62,17 @@ function parseSession(saved) {
   } catch {
     return null;
   }
-  if (typeof parsed?.participantsText !== "string" || !Array.isArray(parsed.drawnParticipants) || !parsed.drawnParticipants.every((p) => typeof p === "string")) {
+  if (typeof parsed?.participantsText !== "string" || !Array.isArray(parsed.drawnParticipants)) {
     return null;
   }
-  return {
-    participantsText: parsed.participantsText,
-    drawnParticipants: parsed.drawnParticipants
-  };
+  const drawnParticipants = [];
+  for (const value of parsed.drawnParticipants) {
+    const drawn = parseDrawnParticipant(value);
+    if (!drawn)
+      return null;
+    drawnParticipants.push(drawn);
+  }
+  return { participantsText: parsed.participantsText, drawnParticipants };
 }
 
 // script.ts
@@ -188,7 +212,7 @@ function updateParticipantCount() {
   const participants = uniqueNames(names);
   state.participants = participants;
   elements.participantCount.textContent = String(participants.length);
-  const remaining = excludeDrawn(participants, state.drawnParticipants).length;
+  const remaining = excludeDrawn(participants, getDrawnNames()).length;
   const showRemaining = !elements.allowDuplicateCheckbox.checked && remaining < participants.length;
   elements.remainingInfo.textContent = showRemaining ? `（剩餘可抽 ${remaining} 人）` : "";
   const duplicateCount = names.length - participants.length;
@@ -207,6 +231,9 @@ function setDrawing(isDrawing) {
   elements.drawCountInput.disabled = isDrawing;
   elements.allowDuplicateCheckbox.disabled = isDrawing;
   updateDrawButton();
+}
+function getDrawnNames() {
+  return state.drawnParticipants.map((drawn) => drawn.name);
 }
 function validateDrawCount() {
   const drawCount = Number.parseInt(elements.drawCountInput.value, 10);
@@ -229,7 +256,7 @@ function handleDraw() {
     showNotification("請先輸入參與者名單");
     return;
   }
-  const candidates = allowDuplicate ? [...state.participants] : excludeDrawn(state.participants, state.drawnParticipants);
+  const candidates = allowDuplicate ? [...state.participants] : excludeDrawn(state.participants, getDrawnNames());
   if (!allowDuplicate) {
     if (candidates.length === 0) {
       showNotification("所有參與者都已抽中！");
@@ -269,7 +296,8 @@ function performDrawAnimation(request) {
     saveToHistory(winners, request.title);
     scrollToResult();
     if (!request.allowDuplicate) {
-      state.drawnParticipants.push(...winners);
+      const { title } = request;
+      state.drawnParticipants.push(...winners.map((name) => ({ name, title })));
       updateParticipantCount();
       saveSession();
     }
@@ -335,8 +363,9 @@ function displayResults(winners, drawTitle) {
         const buttonTimeoutId = setTimeout(() => {
           elements.copyBtn.hidden = false;
           elements.resultActions.classList.add("show");
-          renderDrawnList();
           setDrawing(false);
+          renderDrawnList();
+          renderHistory();
           const idx = state.activeTimeouts.indexOf(buttonTimeoutId);
           if (idx > -1) {
             state.activeTimeouts.splice(idx, 1);
@@ -353,14 +382,28 @@ function displayResults(winners, drawTitle) {
   });
 }
 function renderDrawnList() {
-  const items = state.drawnParticipants.map((name) => {
+  const groups = groupByTitle(state.drawnParticipants);
+  const showTitles = groups.some((group) => group.title !== "");
+  elements.drawnList.replaceChildren(...groups.flatMap((group) => {
+    const list = createDrawnGroupList(group);
+    return showTitles ? [createDrawnGroupTitle(group), list] : [list];
+  }));
+  elements.drawnCount.textContent = String(state.drawnParticipants.length);
+  elements.drawnSection.hidden = state.drawnParticipants.length === 0;
+}
+function createDrawnGroupTitle({ title, names }) {
+  const heading = document.createElement("h3");
+  heading.textContent = `${title || "未填獎品"}（${names.length} 人）`;
+  return heading;
+}
+function createDrawnGroupList({ names }) {
+  const list = document.createElement("ol");
+  for (const name of names) {
     const item = document.createElement("li");
     item.textContent = name;
-    return item;
-  });
-  elements.drawnList.replaceChildren(...items);
-  elements.drawnCount.textContent = String(items.length);
-  elements.drawnSection.hidden = items.length === 0;
+    list.appendChild(item);
+  }
+  return list;
 }
 function handleClear() {
   const isEmpty = elements.participantsInput.value.trim() === "";
@@ -484,10 +527,11 @@ function renderHistory() {
     return;
   }
   elements.historySection.classList.remove("hidden");
-  elements.historyList.innerHTML = state.history.map((record) => {
+  elements.historyList.innerHTML = state.history.map((record, index) => {
     const date = new Date(record.timestamp);
     const timeStr = formatDateTime(date);
-    const winnersStr = record.winners.map((w) => escapeHtml(w)).join("、");
+    const isRevealing = state.isDrawing && index === 0;
+    const winnersStr = isRevealing ? "結果顯示中..." : record.winners.map((w) => escapeHtml(w)).join("、");
     const titleStr = record.title ? `【${escapeHtml(record.title)}】` : "";
     return `
                 <div class="history-item">

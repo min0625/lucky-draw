@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import {
   drawWinners,
   excludeDrawn,
+  groupByTitle,
   parseDrawCount,
   parseNames,
   parseSession,
@@ -66,6 +67,32 @@ describe("excludeDrawn", () => {
     const participants = ["A", "B", "C"];
     expect(excludeDrawn(participants, ["B", "不在名單"])).toEqual(["A", "C"]);
     expect(participants).toEqual(["A", "B", "C"]);
+  });
+});
+
+describe("groupByTitle", () => {
+  test("依獎品分組，同一獎品分批抽出時合併", () => {
+    const drawn = [
+      { name: "A", title: "頭獎" },
+      { name: "B", title: "幸運獎" },
+      { name: "C", title: "頭獎" },
+      { name: "D", title: "" },
+    ];
+    expect(groupByTitle(drawn)).toEqual([
+      { title: "頭獎", names: ["A", "C"] },
+      { title: "幸運獎", names: ["B"] },
+      { title: "", names: ["D"] },
+    ]);
+  });
+
+  test("數字與特殊名稱的獎品也維持抽出的順序", () => {
+    const titles = ["2", "1", "__proto__", "constructor"];
+    const drawn = titles.map((title) => ({ name: `${title}得主`, title }));
+    expect(groupByTitle(drawn).map((group) => group.title)).toEqual(titles);
+  });
+
+  test("沒有人抽中時回傳空陣列", () => {
+    expect(groupByTitle([])).toEqual([]);
   });
 });
 
@@ -170,8 +197,22 @@ describe("drawWinners", () => {
 
 describe("parseSession", () => {
   test("還原儲存的名單與已抽中者", () => {
-    const session = { participantsText: "A\nB", drawnParticipants: ["A"] };
+    const session = {
+      participantsText: "A\nB",
+      drawnParticipants: [{ name: "A", title: "頭獎" }],
+    };
     expect(parseSession(JSON.stringify(session))).toEqual(session);
+  });
+
+  test("相容只儲存名字的舊格式", () => {
+    const saved = '{"participantsText":"A\\nB","drawnParticipants":["A","B"]}';
+    expect(parseSession(saved)).toEqual({
+      participantsText: "A\nB",
+      drawnParticipants: [
+        { name: "A", title: "" },
+        { name: "B", title: "" },
+      ],
+    });
   });
 
   test.each([
@@ -183,6 +224,8 @@ describe("parseSession", () => {
     ['{"participantsText":"A"}'],
     ['{"participantsText":1,"drawnParticipants":[]}'],
     ['{"participantsText":"A","drawnParticipants":[1]}'],
+    ['{"participantsText":"A","drawnParticipants":[null]}'],
+    ['{"participantsText":"A","drawnParticipants":[{"name":"A"}]}'],
   ])("忽略無效的內容 %p", (saved) => {
     expect(parseSession(saved)).toBeNull();
   });
