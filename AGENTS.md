@@ -41,7 +41,7 @@ Lucky Draw 是一個純前端的抽獎網頁工具，協助 AI 代理與開發�
 
 ## 主要指令（Key Commands）
 
-- `bun run build`：編譯 TypeScript（`script.ts` → `script.js`）
+- `bun run build`：編譯 TypeScript（`script.ts` → `script.js`），並更新 `index.html` 中的檔案版本。修改 `.ts` 或 `styles.css` 後都需執行
 - `bun run serve`：啟動本地伺服器
 - `bun run check`：型別檢查 + Biome 代碼品質檢查（僅顯示錯誤）
 - `bun run check:type`：僅執行 TypeScript 型別檢查
@@ -65,6 +65,7 @@ Lucky Draw 是一個純前端的抽獎網頁工具，協助 AI 代理與開發�
 - `draw.ts`：抽獎與名單的核心邏輯，不依賴 DOM，由 `script.ts` 引用
 - `draw.test.ts`：`draw.ts` 的自動化測試
 - `script.js`：編譯後的 JavaScript（由 `bun run build` 將 `script.ts` 與 `draw.ts` 打包產生，勿手動修改）
+- `scripts/version-assets.ts`：建置時在 `index.html` 引用的檔案網址加上內容雜湊（`?v=...`，勿手動修改），避免更新後瀏覽器混用新舊檔案
 - `tsconfig.json`：TypeScript 編譯器設定
 - `biome.json`：Biome linter/formatter 設定
 - `.gitignore`：Git 忽略清單
