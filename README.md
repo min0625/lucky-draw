@@ -77,6 +77,9 @@ bun run serve       # 啟動本地伺服器
   - `bun run check:biome`：僅執行 Biome 代碼品質檢查
   - `bun run fix`：自動修正格式
 
+- **自動化測試**：
+  - `bun run test`：測試抽獎與名單邏輯（`draw.ts`）
+
 - **開發規範**：
   - 請詳閱 [AGENTS.md](AGENTS.md)（HTML/CSS/JS 命名、結構、提交訊息、PR 流程等）
   - 違反規範將不予合併
