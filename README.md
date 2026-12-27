@@ -20,7 +20,7 @@
 
 ### 1. 線上試玩（最快）
 
-[立即體驗](https://min0625.github.io/lucky-draw/)（無需安裝）
+[立即體驗](https://lucky-draw.min0625.com/)（無需安裝）
 
 ### 2. 直接開啟（推薦）
 
@@ -130,7 +130,7 @@ A: 歷史記錄儲存於瀏覽器 LocalStorage，清除瀏覽器資料或手動�
 
 ## 📄 授權
 
-本專案採用 MIT 授權，詳見 [LICENSE](LICENSE)。
+本專案採用 Apache License 2.0 授權，詳見 [LICENSE](LICENSE)。
 
 ---
 

@@ -141,7 +141,7 @@ docs(readme): update setup instructions
 ## Pull Request 規範
 
 - PR 標題格式：`<type>: <description>`
-- 提交前必須執行 `npm run check` 並修正所有問題
+- 提交前必須執行 `bun run check` 並修正所有問題
 - 需於主流瀏覽器測試功能與相容性
 - 說明變更內容與動機
 - 保持 commit 歷史清晰、乾淨
