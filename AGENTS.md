@@ -63,8 +63,10 @@ Lucky Draw 是一個純前端的抽獎網頁工具，協助 AI 代理與開發�
 - `styles.css`：全站樣式表，含主題色與響應式設計
 - `script.ts`：主要 TypeScript 原始碼，包含畫面操作與抽獎流程
 - `draw.ts`：抽獎與名單的核心邏輯，不依賴 DOM，由 `script.ts` 引用
-- `draw.test.ts`：`draw.ts` 的自動化測試
-- `script.js`：編譯後的 JavaScript（由 `bun run build` 將 `script.ts` 與 `draw.ts` 打包產生，勿手動修改）
+- `reveal.ts`：抽獎動畫的節奏與滾動內容，不依賴 DOM，不影響中獎機率
+- `confetti.ts`：彩帶效果（Canvas）
+- `draw.test.ts`、`reveal.test.ts`：對應檔案的自動化測試
+- `script.js`：編譯後的 JavaScript（由 `bun run build` 將 `script.ts` 與其引用的檔案打包產生，勿手動修改）
 - `scripts/version-assets.ts`：建置時在 `index.html` 引用的檔案網址加上內容雜湊（`?v=...`，勿手動修改），避免更新後瀏覽器混用新舊檔案
 - `tsconfig.json`：TypeScript 編譯器設定
 - `biome.json`：Biome linter/formatter 設定

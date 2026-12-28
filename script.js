@@ -1,3 +1,60 @@
+// confetti.ts
+var COLORS = ["#4f46e5", "#f59e0b", "#10b981", "#ef4444", "#ec4899"];
+var PIECE_COUNT = 120;
+var DURATION = 2200;
+var FADE_START = 0.7;
+var GRAVITY = 1100;
+function createPiece() {
+  const angle = -Math.PI / 2 + (Math.random() - 0.5) * (Math.PI * 0.78);
+  const speed = 250 + Math.random() * 650;
+  return {
+    velocityX: Math.cos(angle) * speed,
+    velocityY: Math.sin(angle) * speed,
+    spin: (Math.random() - 0.5) * 20,
+    size: 6 + Math.random() * 6,
+    color: COLORS[Math.floor(Math.random() * COLORS.length)]
+  };
+}
+function launchConfetti(originX, originY) {
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d");
+  if (!context)
+    return;
+  const { innerWidth: width, innerHeight: height } = window;
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = width * ratio;
+  canvas.height = height * ratio;
+  canvas.className = "confetti";
+  canvas.setAttribute("aria-hidden", "true");
+  document.body.appendChild(canvas);
+  const pieces = Array.from({ length: PIECE_COUNT }, createPiece);
+  const startTime = performance.now();
+  const drawFrame = (now) => {
+    const elapsed = Math.max(0, now - startTime);
+    if (elapsed >= DURATION) {
+      canvas.remove();
+      return;
+    }
+    const seconds = elapsed / 1000;
+    const progress = elapsed / DURATION;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, width, height);
+    context.globalAlpha = progress < FADE_START ? 1 : (1 - progress) / (1 - FADE_START);
+    for (const piece of pieces) {
+      const x = originX + piece.velocityX * seconds;
+      const y = originY + piece.velocityY * seconds + GRAVITY * seconds ** 2 / 2;
+      const angle = piece.spin * seconds;
+      const cos = Math.cos(angle) * ratio;
+      const sin = Math.sin(angle) * ratio;
+      context.setTransform(cos, sin, -sin, cos, x * ratio, y * ratio);
+      context.fillStyle = piece.color;
+      context.fillRect(-piece.size / 2, -piece.size / 4, piece.size, piece.size / 2);
+    }
+    requestAnimationFrame(drawFrame);
+  };
+  requestAnimationFrame(drawFrame);
+}
+
 // draw.ts
 function parseNames(text) {
   return text.split(`
@@ -75,13 +132,33 @@ function parseSession(saved) {
   return { participantsText: parsed.participantsText, drawnParticipants };
 }
 
+// reveal.ts
+var FAST_INTERVAL = 50;
+var SLOWDOWN_RATE = 1.25;
+function createRollDelays(fastRolls, slowRolls) {
+  const fast = Array.from({ length: fastRolls }, () => FAST_INTERVAL);
+  const slow = Array.from({ length: slowRolls }, (_, i) => Math.round(FAST_INTERVAL * SLOWDOWN_RATE ** (i + 1)));
+  return [...fast, ...slow];
+}
+function createRollNames(candidates, winner, count) {
+  const names = [winner];
+  while (names.length < count) {
+    const index = randomInt(candidates.length);
+    const next = names[names.length - 1];
+    names.push(candidates[index] === next ? candidates[(index + 1) % candidates.length] : candidates[index]);
+  }
+  return names.reverse();
+}
+
 // script.ts
 var STORAGE_KEY = "luckyDrawHistory";
 var SESSION_KEY = "luckyDrawSession";
 var MAX_HISTORY = 50;
-var DRAW_ANIMATION_DURATION = 1500;
-var MAX_ROLLS = 30;
-var ROLL_INTERVAL = 50;
+var SINGLE_REVEAL_LIMIT = 3;
+var SUSPENSE_DURATION = 500;
+var CELEBRATION_DURATION = 1000;
+var RESULT_SETTLE_DURATION = 300;
+var SKIP_GUARD_DURATION = 500;
 var RESULT_ITEM_DELAY = 200;
 var MAX_REVEAL_DURATION = 3000;
 var elements = {
@@ -99,6 +176,7 @@ var elements = {
   copyBtn: document.getElementById("copy-btn"),
   clearHistoryBtn: document.getElementById("clear-history-btn"),
   resultDisplay: document.getElementById("result-display"),
+  skipHint: document.getElementById("skip-hint"),
   resultActions: document.getElementById("result-actions"),
   drawnSection: document.getElementById("drawn-section"),
   drawnCount: document.getElementById("drawn-count"),
@@ -111,8 +189,9 @@ var state = {
   drawnParticipants: [],
   history: [],
   isDrawing: false,
-  activeTimeouts: [],
-  activeIntervals: []
+  isSkipping: false,
+  drawStartedAt: 0,
+  finishWait: null
 };
 var audioContext = null;
 function initAudioContext() {
@@ -198,6 +277,8 @@ function attachEventListeners() {
   elements.resetBtn.addEventListener("click", handleReset);
   elements.copyBtn.addEventListener("click", handleCopy);
   elements.clearHistoryBtn.addEventListener("click", handleClearHistory);
+  document.addEventListener("click", handleSkipClick);
+  document.addEventListener("keydown", handleSkipKey);
   elements.drawCountInput.addEventListener("input", validateDrawCount);
   elements.drawCountInput.addEventListener("change", () => {
     elements.drawCountInput.value = String(parseDrawCount(elements.drawCountInput.value));
@@ -230,6 +311,7 @@ function setDrawing(isDrawing) {
   elements.drawTitleInput.disabled = isDrawing;
   elements.drawCountInput.disabled = isDrawing;
   elements.allowDuplicateCheckbox.disabled = isDrawing;
+  elements.skipHint.hidden = !isDrawing;
   updateDrawButton();
 }
 function getDrawnNames() {
@@ -267,119 +349,184 @@ function handleDraw() {
       return;
     }
   }
-  performDrawAnimation({
+  performDraw({
     candidates,
     count: drawCount,
     allowDuplicate,
     title: elements.drawTitleInput.value.trim()
   });
 }
-function clearAnimationTimers() {
-  for (const timeoutId of state.activeTimeouts) {
-    clearTimeout(timeoutId);
-  }
-  state.activeTimeouts = [];
-  for (const intervalId of state.activeIntervals) {
-    clearInterval(intervalId);
-  }
-  state.activeIntervals = [];
-}
-function performDrawAnimation(request) {
-  clearAnimationTimers();
+async function performDraw(request) {
+  const { candidates, count, allowDuplicate, title } = request;
+  state.isSkipping = false;
+  state.drawStartedAt = performance.now();
   setDrawing(true);
   elements.resultActions.classList.remove("show");
-  showRollingAnimation(request.candidates);
-  scrollToResult();
-  const timeoutId = setTimeout(() => {
-    const winners = drawWinners(request.candidates, request.count, request.allowDuplicate);
-    displayResults(winners, request.title);
-    saveToHistory(winners, request.title);
-    scrollToResult();
-    if (!request.allowDuplicate) {
-      const { title } = request;
-      state.drawnParticipants.push(...winners.map((name) => ({ name, title })));
-      updateParticipantCount();
-      saveSession();
-    }
-  }, DRAW_ANIMATION_DURATION);
-  state.activeTimeouts.push(timeoutId);
-}
-function showRollingAnimation(candidates) {
-  const reduceMotion = prefersReducedMotion();
-  elements.resultDisplay.innerHTML = '<div class="rolling-animation"></div>';
-  const rollingElement = elements.resultDisplay.querySelector(".rolling-animation");
-  if (reduceMotion) {
-    rollingElement.textContent = "\uD83C\uDFAF 抽獎中...";
+  const winners = drawWinners(candidates, count, allowDuplicate);
+  if (!allowDuplicate) {
+    state.drawnParticipants.push(...winners.map((name) => ({ name, title })));
+    saveSession();
   }
-  let counter = 0;
-  const interval = setInterval(() => {
-    if (!reduceMotion) {
-      const randomName = candidates[randomInt(candidates.length)];
-      rollingElement.textContent = `\uD83C\uDFAF ${randomName}`;
+  saveToHistory(winners, title);
+  showResultTitle(title);
+  try {
+    await revealWinners(winners, request);
+  } finally {
+    finishDraw();
+  }
+}
+function finishDraw() {
+  elements.copyBtn.hidden = false;
+  elements.resultActions.classList.add("show");
+  setDrawing(false);
+  updateParticipantCount();
+  renderDrawnList();
+  renderHistory();
+}
+function wait(duration) {
+  if (state.isSkipping)
+    return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timeoutId);
+      state.finishWait = null;
+      resolve();
+    };
+    const timeoutId = setTimeout(finish, duration);
+    state.finishWait = finish;
+  });
+}
+function skipReveal() {
+  const elapsed = performance.now() - state.drawStartedAt;
+  if (!state.isDrawing || elapsed < SKIP_GUARD_DURATION)
+    return;
+  state.isSkipping = true;
+  state.finishWait?.();
+}
+function handleSkipClick(event) {
+  const target = event.target;
+  const controls = "a, button, dialog, input, label, summary, textarea";
+  if (target?.closest(controls))
+    return;
+  skipReveal();
+}
+function handleSkipKey(event) {
+  const target = event.target;
+  if (event.key !== "Escape" || target?.closest("dialog"))
+    return;
+  skipReveal();
+}
+async function revealWinners(winners, { candidates, allowDuplicate }) {
+  if (prefersReducedMotion()) {
+    await playStaticRoll();
+    playWinSound();
+    await listWinners(winners, 0);
+  } else if (winners.length <= SINGLE_REVEAL_LIMIT) {
+    for (const [index, winner] of winners.entries()) {
+      if (index > 0)
+        await wait(CELEBRATION_DURATION);
+      const revealed = new Set(winners.slice(0, index));
+      const remaining = allowDuplicate ? candidates : candidates.filter((name) => !revealed.has(name));
+      await rollToWinner(remaining, winner, index);
     }
+  } else {
+    const firstItem = await rollToWinner(candidates, winners[0], 0);
+    await wait(CELEBRATION_DURATION);
+    firstItem.classList.remove("featured");
+    await listWinners(winners, 1);
+  }
+  await wait(RESULT_SETTLE_DURATION);
+}
+async function rollToWinner(candidates, winner, index) {
+  const delays = index === 0 ? createRollDelays(20, 10) : createRollDelays(8, 8);
+  const names = createRollNames(candidates, winner, delays.length + 1);
+  const stage = createRollingStage();
+  if (index === 0) {
+    scrollToFirstStage(stage);
+  } else if (!state.isSkipping) {
+    scrollToElement(stage, "nearest");
+  }
+  for (const [i, name] of names.entries()) {
+    if (state.isSkipping)
+      break;
+    const nameElement = document.createElement("span");
+    nameElement.className = "rolling-name";
+    nameElement.textContent = `\uD83C\uDFAF ${index + 1}. ${name}`;
+    stage.replaceChildren(nameElement);
     playRollingSound();
-    counter++;
-    if (counter >= MAX_ROLLS) {
-      clearInterval(interval);
-      const index = state.activeIntervals.indexOf(interval);
-      if (index > -1) {
-        state.activeIntervals.splice(index, 1);
-      }
-    }
-  }, ROLL_INTERVAL);
-  state.activeIntervals.push(interval);
-}
-function scrollToResult() {
-  const { top } = elements.resultDisplay.getBoundingClientRect();
-  if (top >= 0 && top <= window.innerHeight / 2)
-    return;
-  elements.drawBtn.scrollIntoView({
-    behavior: prefersReducedMotion() ? "auto" : "smooth",
-    block: "start"
-  });
-}
-function displayResults(winners, drawTitle) {
-  if (winners.length === 0) {
-    elements.resultDisplay.innerHTML = '<p class="empty-state">抽獎失敗</p>';
-    setDrawing(false);
-    return;
+    await wait(delays[i] ?? SUSPENSE_DURATION);
   }
-  elements.resultDisplay.innerHTML = "";
-  playWinSound();
-  if (drawTitle) {
-    const titleElement = document.createElement("div");
-    titleElement.className = "result-title";
-    titleElement.innerHTML = `【${escapeHtml(drawTitle)}】`;
-    elements.resultDisplay.appendChild(titleElement);
+  const item = createResultItem(winner, index);
+  item.classList.add("landed", "featured");
+  stage.replaceWith(item);
+  if (!state.isSkipping || index === 0)
+    celebrate(item);
+  return item;
+}
+async function playStaticRoll() {
+  const stage = createRollingStage();
+  stage.textContent = "\uD83C\uDFAF 抽獎中...";
+  scrollToFirstStage(stage);
+  for (const delay of createRollDelays(30, 0)) {
+    if (state.isSkipping)
+      break;
+    playRollingSound();
+    await wait(delay);
   }
+  stage.remove();
+}
+async function listWinners(winners, start) {
   const itemDelay = Math.min(RESULT_ITEM_DELAY, MAX_REVEAL_DURATION / winners.length);
-  winners.forEach((winner, index) => {
-    const timeoutId = setTimeout(() => {
-      const resultItem = document.createElement("div");
-      resultItem.className = "result-item";
-      resultItem.innerHTML = `\uD83C\uDF89 ${index + 1}. ${escapeHtml(winner)}`;
-      elements.resultDisplay.appendChild(resultItem);
-      if (index === winners.length - 1) {
-        const buttonTimeoutId = setTimeout(() => {
-          elements.copyBtn.hidden = false;
-          elements.resultActions.classList.add("show");
-          setDrawing(false);
-          renderDrawnList();
-          renderHistory();
-          const idx = state.activeTimeouts.indexOf(buttonTimeoutId);
-          if (idx > -1) {
-            state.activeTimeouts.splice(idx, 1);
-          }
-        }, 300);
-        state.activeTimeouts.push(buttonTimeoutId);
-      }
-      const idx = state.activeTimeouts.indexOf(timeoutId);
-      if (idx > -1) {
-        state.activeTimeouts.splice(idx, 1);
-      }
-    }, index * itemDelay);
-    state.activeTimeouts.push(timeoutId);
-  });
+  const startTime = performance.now();
+  let index = start;
+  while (index < winners.length) {
+    const elapsed = performance.now() - startTime;
+    const due = state.isSkipping ? winners.length : start + Math.floor(elapsed / itemDelay) + 1;
+    for (;index < Math.min(due, winners.length); index++) {
+      elements.resultDisplay.appendChild(createResultItem(winners[index], index));
+    }
+    await wait(itemDelay);
+  }
+}
+function celebrate(item) {
+  playWinSound();
+  const { left, top, width, height } = item.getBoundingClientRect();
+  launchConfetti(left + width / 2, top + height / 2);
+}
+function showResultTitle(title) {
+  elements.resultDisplay.replaceChildren();
+  if (!title)
+    return;
+  const titleElement = document.createElement("div");
+  titleElement.className = "result-title";
+  titleElement.textContent = `【${title}】`;
+  elements.resultDisplay.appendChild(titleElement);
+}
+function createRollingStage() {
+  const stage = document.createElement("div");
+  stage.className = "rolling-animation";
+  elements.resultDisplay.appendChild(stage);
+  return stage;
+}
+function createResultItem(winner, index) {
+  const item = document.createElement("div");
+  item.className = "result-item";
+  item.textContent = `\uD83C\uDF89 ${index + 1}. ${winner}`;
+  return item;
+}
+function scrollToFirstStage(stage) {
+  const buttonTop = elements.drawBtn.getBoundingClientRect().top;
+  const resultTop = elements.resultDisplay.getBoundingClientRect().top;
+  const stageBottom = stage.getBoundingClientRect().bottom;
+  if (stageBottom - buttonTop > window.innerHeight) {
+    scrollToElement(stage, "nearest");
+  } else if (resultTop < 0 || resultTop > window.innerHeight / 2) {
+    scrollToElement(elements.drawBtn, "start");
+  }
+}
+function scrollToElement(element, block) {
+  const behavior = prefersReducedMotion() ? "auto" : "smooth";
+  element.scrollIntoView({ behavior, block });
 }
 function renderDrawnList() {
   const groups = groupByTitle(state.drawnParticipants);
@@ -425,7 +572,6 @@ function showEmptyResult() {
   elements.resultActions.classList.remove("show");
 }
 function handleReset() {
-  clearAnimationTimers();
   state.drawnParticipants = [];
   renderDrawnList();
   showEmptyResult();

@@ -289,29 +289,83 @@ textarea:focus {
   }
 }
 
-.rolling-animation {
-  padding: 2rem;
-  text-align: center;
-  font-size: 2rem;
-  font-weight: 700;
-  color: var(--accent-color);
-  animation: pulse 0.5s ease-in-out infinite;
-  min-height: 80px;
+/* 滾動中與揭曉的得獎者使用相同尺寸，切換時版面才不會跳動 */
+.rolling-animation,
+.result-item.featured {
   display: flex;
   align-items: center;
   justify-content: center;
+  min-height: 8rem;
+  padding: 1rem;
+  font-size: clamp(1.5rem, 7vw, 2rem);
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
-@keyframes pulse {
-  0%,
+.rolling-animation {
+  /* 固定高度，長短不一的名字切換時才不會忽高忽低 */
+  height: 8rem;
+  scroll-margin: 1rem;
+  overflow: hidden;
+  border: 2px dashed var(--border-color);
+  border-radius: var(--radius);
+  color: var(--accent-color);
+}
+
+.rolling-name {
+  animation: rollIn 0.08s ease-out;
+}
+
+@keyframes rollIn {
+  from {
+    opacity: 0.4;
+    transform: translateY(-60%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 已揭曉的項目取消放大後，不再重播滑入動畫 */
+.result-item.landed {
+  animation: none;
+}
+
+.result-item.featured {
+  border: 2px solid var(--success-color);
+  animation: popIn 0.5s ease-out;
+}
+
+@keyframes popIn {
+  0% {
+    transform: scale(0.85);
+  }
+  45% {
+    transform: scale(1.08);
+  }
   100% {
     transform: scale(1);
-    opacity: 1;
   }
-  50% {
-    transform: scale(1.1);
-    opacity: 0.8;
-  }
+}
+
+.skip-hint {
+  margin-top: 0.75rem;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+/* ===== 彩帶 ===== */
+.confetti {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 900;
+  pointer-events: none;
 }
 
 .result-actions {
